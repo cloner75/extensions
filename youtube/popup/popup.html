@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YouTube Extension</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <h1 class="popup__title">YouTube Extension</h1>
+      <p class="popup__status" id="status">Loading…</p>
+      <label class="popup__toggle">
+        <input type="checkbox" id="enabled" />
+        <span>Enabled</span>
+      </label>
+    </main>
+    <script src="../shared/browser-api.js"></script>
+    <script src="../shared/messaging.js"></script>
+    <script src="../shared/storage.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

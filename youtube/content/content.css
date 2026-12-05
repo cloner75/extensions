@@ -1,0 +1,5 @@
+/* Extension content styles — feature-specific rules go here. */
+
+html[data-yt-extension="ready"] {
+  /* Hook for future UI injections. */
+}
