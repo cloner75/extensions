@@ -18,7 +18,15 @@ async function handleMessage(message) {
     case MessageType.GET_SETTINGS:
       return getSettings();
     case MessageType.SET_SETTINGS:
-      return setSettings(/** @type {Partial<{ enabled: boolean }>} */ (message.payload || {}));
+      return setSettings(
+        /** @type {Partial<{
+          autoSkipAd: boolean,
+          autoNextSuggestion: boolean,
+          autoPlaybackPrefs: boolean,
+          preferredQuality: string,
+          preferredSpeed: number
+        }>} */ (message.payload || {})
+      );
     default:
       throw new Error(`Unknown message type: ${message.type}`);
   }
@@ -31,7 +39,13 @@ async function handleMessage(message) {
  */
 async function onInstalled(details) {
   if (details.reason === "install") {
-    await setSettings({ enabled: true });
+    await setSettings({
+      autoSkipAd: true,
+      autoNextSuggestion: true,
+      autoPlaybackPrefs: true,
+      preferredQuality: "auto",
+      preferredSpeed: 1,
+    });
   }
 }
 

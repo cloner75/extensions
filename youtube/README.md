@@ -48,6 +48,14 @@ Add permissions in `manifest.json` only when a feature needs them.
 
 Content scripts, the popup, and the service worker talk through `shared/messaging.js` (`sendMessage` / message types). Prefer that helper over raw `browser.runtime` / `chrome.runtime` calls.
 
+## Features
+
+Each feature has its own on/off toggle in the popup:
+
+- **Auto Skip Ad** — clicks YouTube’s Skip control as soon as it appears
+- **Auto Next Suggestion** — when the end-screen / Up next appears, plays it immediately
+- **Quality & Speed** — auto-applies preferred quality (e.g. 480p) and speed (e.g. 2x), or Auto/1x for normal
+
 ## Next steps
 
-Describe the features you want (UI, filters, shortcuts, etc.) and they can be implemented on top of this scaffold.
+Describe more features you want (UI, filters, shortcuts, etc.).

@@ -6,7 +6,7 @@ Open-source Chrome and Firefox extensions. Each extension lives in its own direc
 
 | Directory | Description | Status |
 |-----------|-------------|--------|
-| [`youtube/`](./youtube/) | YouTube enhancement extension | Scaffold |
+| [`youtube/`](./youtube/) | YouTube tools (Skip Ad, auto next, quality/speed) | Active |
 
 ## Structure
 

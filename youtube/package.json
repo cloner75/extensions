@@ -1,0 +1,13 @@
+{
+  "name": "youtube",
+  "version": "1.0.0",
+  "description": "Cross-browser (Chrome + Firefox) Manifest V3 extension for YouTube. Feature work is pending; this directory is the ready scaffolding.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}

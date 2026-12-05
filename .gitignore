@@ -28,3 +28,7 @@ Thumbs.db
 npm-debug.log*
 coverage/
 .nyc_output/
+
+# Local tooling / temp profiles
+.omc/
+.tmp-chrome-ext-profile/

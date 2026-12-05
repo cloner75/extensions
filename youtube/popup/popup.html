@@ -1,23 +1,93 @@
 <!doctype html>
-<html lang="en">
+<html lang="fa" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YouTube Extension</title>
+    <title>YouTube Tools</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <main class="popup">
-      <h1 class="popup__title">YouTube Extension</h1>
-      <p class="popup__status" id="status">Loading…</p>
-      <label class="popup__toggle">
-        <input type="checkbox" id="enabled" />
-        <span>Enabled</span>
-      </label>
+      <header class="popup__header">
+        <div class="popup__brand">
+          <img class="popup__logo" src="../icons/icon-48.png" width="36" height="36" alt="" />
+          <div>
+            <h1 class="popup__title" data-i18n="title">ابزار یوتیوب</h1>
+            <p class="popup__status" id="status">در حال بارگذاری…</p>
+          </div>
+        </div>
+
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-switch__btn" id="langFa" data-locale="fa">فا</button>
+          <button type="button" class="lang-switch__btn" id="langEn" data-locale="en">EN</button>
+        </div>
+      </header>
+
+      <section class="popup__card">
+        <label class="switch-row">
+          <span class="switch-row__text">
+            <span class="switch-row__title" data-i18n="skipTitle">رد کردن تبلیغ</span>
+            <span class="switch-row__hint" data-i18n="skipHint">کلیک خودکار روی Skip Ad</span>
+          </span>
+          <input class="switch" type="checkbox" id="autoSkipAd" />
+        </label>
+
+        <label class="switch-row">
+          <span class="switch-row__text">
+            <span class="switch-row__title" data-i18n="nextTitle">پیشنهاد بعدی</span>
+            <span class="switch-row__hint" data-i18n="nextHint">رفتن خودکار به ویدیوی بعدی</span>
+          </span>
+          <input class="switch" type="checkbox" id="autoNextSuggestion" />
+        </label>
+
+        <label class="switch-row">
+          <span class="switch-row__text">
+            <span class="switch-row__title" data-i18n="prefsTitle">کیفیت و سرعت</span>
+            <span class="switch-row__hint" data-i18n="prefsHint">اعمال روی هر ویدیو</span>
+          </span>
+          <input class="switch" type="checkbox" id="autoPlaybackPrefs" />
+        </label>
+      </section>
+
+      <section class="popup__card popup__card--prefs">
+        <label class="field">
+          <span class="field__label" data-i18n="quality">کیفیت</span>
+          <div class="field__control">
+            <select id="preferredQuality">
+              <option value="auto" data-i18n-option="qualityAuto">نرمال (Auto)</option>
+              <option value="tiny">144p</option>
+              <option value="small">240p</option>
+              <option value="medium">360p</option>
+              <option value="large">480p</option>
+              <option value="hd720">720p</option>
+              <option value="hd1080">1080p</option>
+              <option value="hd1440">1440p</option>
+              <option value="hd2160">2160p / 4K</option>
+            </select>
+          </div>
+        </label>
+
+        <label class="field">
+          <span class="field__label" data-i18n="speed">سرعت</span>
+          <div class="field__control">
+            <select id="preferredSpeed">
+              <option value="0.25">0.25x</option>
+              <option value="0.5">0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1" data-i18n-option="speedNormal">نرمال (1x)</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="1.75">1.75x</option>
+              <option value="2">2x</option>
+            </select>
+          </div>
+        </label>
+      </section>
     </main>
     <script src="../shared/browser-api.js"></script>
     <script src="../shared/messaging.js"></script>
     <script src="../shared/storage.js"></script>
+    <script src="../shared/i18n.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>
