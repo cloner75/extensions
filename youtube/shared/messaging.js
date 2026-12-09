@@ -7,6 +7,10 @@ const MessageType = Object.freeze({
   PING: "PING",
   GET_SETTINGS: "GET_SETTINGS",
   SET_SETTINGS: "SET_SETTINGS",
+  /** Service worker → content: run one feature tick (alarms / keepalive). */
+  CONTENT_TICK: "CONTENT_TICK",
+  /** Content → service worker: register YouTube tab for background ticks. */
+  WATCH_TAB: "WATCH_TAB",
 });
 
 /**

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Extension",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Open-source YouTube tools — Skip Ad, auto next, quality & speed (FA/EN).",
   "icons": {
     "16": "icons/icon-16.png",
@@ -49,7 +49,7 @@
       "run_at": "document_end"
     }
   ],
-  "permissions": ["storage"],
+  "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": [
     "*://*.youtube.com/*",
     "*://youtube.com/*"

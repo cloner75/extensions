@@ -1,5 +1,6 @@
 /**
  * MAIN-world engine: fast ad skip + one-shot quality/speed apply per video.
+ * Prefer media events / MutationObserver over timers (background tabs throttle intervals).
  */
 (function playbackBridge() {
   const SOURCE = "yt-ext-playback";
@@ -32,6 +33,24 @@
   /** @type {number | null} */
   let applyTimer = null;
 
+  /** @type {number | null} */
+  let pollTimer = null;
+
+  /** @type {MutationObserver | null} */
+  let playerObserver = null;
+
+  /** @type {HTMLVideoElement | null} */
+  let boundVideo = null;
+
+  /** @type {number} */
+  let lastCrushAt = 0;
+
+  /** @type {number | null} */
+  let adBurstTimer = null;
+
+  /** @type {boolean} */
+  let cancelApiUsedThisAd = false;
+
   /**
    * Returns the YouTube player element/API when present.
    * @returns {(HTMLElement & Record<string, Function>) | null}
@@ -44,7 +63,7 @@
   }
 
   /**
-   * Returns whether an ad is currently playing.
+   * Returns whether an ad is currently playing (class and/or player ad state).
    * @returns {boolean}
    */
   function isAdPlaying() {
@@ -52,10 +71,24 @@
     if (!player) {
       return false;
     }
-    return (
+    if (
       player.classList.contains("ad-showing") ||
       player.classList.contains("ad-interrupting")
-    );
+    ) {
+      return true;
+    }
+    try {
+      if (typeof player.getAdState === "function") {
+        const adState = player.getAdState();
+        // YouTube uses -1 for "no ad".
+        if (typeof adState === "number" && adState !== -1) {
+          return true;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return false;
   }
 
   /**
@@ -135,15 +168,57 @@
   }
 
   /**
+   * Tries player-native ad cancel once per ad (cancelPlayback + resume content).
+   * @returns {boolean}
+   */
+  function cancelAdViaPlayerApi() {
+    if (cancelApiUsedThisAd) {
+      return false;
+    }
+    const player = getPlayer();
+    if (!player || !isAdPlaying()) {
+      return false;
+    }
+
+    let acted = false;
+    try {
+      if (typeof player.cancelPlayback === "function") {
+        player.cancelPlayback();
+        acted = true;
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      if (typeof player.playVideo === "function") {
+        player.playVideo();
+        acted = true;
+      }
+    } catch {
+      // ignore
+    }
+
+    if (acted) {
+      cancelApiUsedThisAd = true;
+    }
+    return acted;
+  }
+
+  /**
    * Mutes / speeds / seeks through the current ad as aggressively as possible.
    * @returns {void}
    */
   function crushAd() {
     if (!config.autoSkipAd || !isAdPlaying()) {
+      cancelApiUsedThisAd = false;
+      stopAdBurst();
       return;
     }
 
+    lastCrushAt = Date.now();
     clickSkipButtons();
+    cancelAdViaPlayerApi();
 
     const video = getVideo();
     if (!video) {
@@ -165,6 +240,7 @@
     }
 
     try {
+      // First ads often lack a finite duration until metadata loads — retry via burst.
       if (Number.isFinite(video.duration) && video.duration > 0) {
         if (video.currentTime < video.duration - 0.15) {
           video.currentTime = Math.max(0, video.duration - 0.05);
@@ -173,6 +249,80 @@
     } catch {
       // Some creatives block seeking until skip unlocks.
     }
+  }
+
+  /**
+   * Crushes the ad and starts a short burst while it remains active.
+   * @returns {void}
+   */
+  function crushAdAndBurst() {
+    if (!config.autoSkipAd || !isAdPlaying()) {
+      cancelApiUsedThisAd = false;
+      stopAdBurst();
+      return;
+    }
+    crushAd();
+    ensureAdBurst();
+  }
+
+  /**
+   * Schedules a short burst of crush attempts while an ad is active.
+   * Chained timeouts still help under background timer throttling when media events fire.
+   * @returns {void}
+   */
+  function ensureAdBurst() {
+    if (!config.autoSkipAd || adBurstTimer !== null) {
+      return;
+    }
+    let remaining = 24;
+    /**
+     * Runs one burst tick then schedules the next while the ad continues.
+     * @returns {void}
+     */
+    function burstTick() {
+      adBurstTimer = null;
+      if (!config.autoSkipAd || !isAdPlaying()) {
+        cancelApiUsedThisAd = false;
+        return;
+      }
+      crushAd();
+      remaining -= 1;
+      if (remaining > 0 && isAdPlaying()) {
+        adBurstTimer = window.setTimeout(burstTick, document.hidden ? 250 : 80);
+      }
+    }
+    adBurstTimer = window.setTimeout(burstTick, 40);
+  }
+
+  /**
+   * Clears the ad burst scheduler.
+   * @returns {void}
+   */
+  function stopAdBurst() {
+    if (adBurstTimer !== null) {
+      window.clearTimeout(adBurstTimer);
+      adBurstTimer = null;
+    }
+  }
+
+  /**
+   * Advances to the next video via player API when possible.
+   * @returns {boolean}
+   */
+  function playNextViaApi() {
+    const player = getPlayer();
+    if (!player) {
+      return false;
+    }
+    try {
+      if (typeof player.nextVideo === "function") {
+        player.nextVideo();
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+    return false;
   }
 
   /**
@@ -390,10 +540,6 @@
    * Clears the per-video applied marker so prefs can run again.
    * @returns {void}
    */
-  /**
-   * Clears the per-video applied marker so prefs can run again.
-   * @returns {void}
-   */
   function resetAppliedMarker() {
     appliedVideoKey = "";
     retryVideoKey = "";
@@ -405,8 +551,11 @@
    * @returns {void}
    */
   function tick() {
+    ensureVideoBindings();
+    ensurePlayerObserver();
+
     if (config.autoSkipAd) {
-      crushAd();
+      crushAdAndBurst();
     }
 
     if (!config.autoPlaybackPrefs) {
@@ -417,6 +566,122 @@
     if (videoKey && videoKey !== appliedVideoKey && !isAdPlaying()) {
       scheduleApply(400);
     }
+  }
+
+  /**
+   * Handles media events that signal ad start / duration ready (works in background).
+   * @returns {void}
+   */
+  function onVideoSignal() {
+    if (config.autoSkipAd && isAdPlaying()) {
+      crushAdAndBurst();
+    }
+  }
+
+  /**
+   * Attaches listeners to the current video element (re-binds when YouTube swaps nodes).
+   * @returns {void}
+   */
+  function ensureVideoBindings() {
+    const video = getVideo();
+    if (!video || video === boundVideo) {
+      return;
+    }
+
+    if (boundVideo) {
+      boundVideo.removeEventListener("loadedmetadata", onVideoSignal);
+      boundVideo.removeEventListener("durationchange", onVideoSignal);
+      boundVideo.removeEventListener("play", onVideoSignal);
+      boundVideo.removeEventListener("playing", onVideoSignal);
+      boundVideo.removeEventListener("timeupdate", onVideoTimeUpdate);
+      boundVideo.removeEventListener("ratechange", onVideoSignal);
+      boundVideo.removeEventListener("seeked", onVideoSignal);
+    }
+
+    boundVideo = video;
+    video.addEventListener("loadedmetadata", onVideoSignal);
+    video.addEventListener("durationchange", onVideoSignal);
+    video.addEventListener("play", onVideoSignal);
+    video.addEventListener("playing", onVideoSignal);
+    video.addEventListener("timeupdate", onVideoTimeUpdate);
+    video.addEventListener("ratechange", onVideoSignal);
+    video.addEventListener("seeked", onVideoSignal);
+  }
+
+  /**
+   * timeupdate handler: crush ads and keep rate pinned during ads.
+   * @returns {void}
+   */
+  function onVideoTimeUpdate() {
+    if (!config.autoSkipAd || !isAdPlaying()) {
+      return;
+    }
+    // Throttle crush work; timeupdate is frequent even in background tabs with audio.
+    if (Date.now() - lastCrushAt < 200) {
+      return;
+    }
+    crushAdAndBurst();
+  }
+
+  /**
+   * Observes player class/attribute changes for instant ad detection.
+   * @returns {void}
+   */
+  function ensurePlayerObserver() {
+    const player = getPlayer();
+    if (!player) {
+      return;
+    }
+    if (playerObserver) {
+      return;
+    }
+
+    playerObserver = new MutationObserver(() => {
+      if (config.autoSkipAd && isAdPlaying()) {
+        crushAdAndBurst();
+      } else if (!isAdPlaying()) {
+        cancelApiUsedThisAd = false;
+        stopAdBurst();
+      }
+    });
+    playerObserver.observe(player, {
+      attributes: true,
+      attributeFilter: ["class"],
+      childList: true,
+      subtree: true,
+    });
+
+    try {
+      if (typeof player.addEventListener === "function") {
+        player.addEventListener("onAdStart", () => {
+          if (config.autoSkipAd) {
+            cancelApiUsedThisAd = false;
+            crushAdAndBurst();
+          }
+        });
+        player.addEventListener("onAdStateChange", () => {
+          if (config.autoSkipAd) {
+            crushAdAndBurst();
+          }
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Adjusts polling interval based on document visibility.
+   * @returns {void}
+   */
+  function syncPollInterval() {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    // Visible: tight loop. Hidden: coarse safety net only — events/observers do the real work.
+    const ms = document.hidden ? 1000 : 100;
+    pollTimer = window.setInterval(tick, ms);
   }
 
   /**
@@ -449,11 +714,27 @@
         resetAppliedMarker();
         scheduleApply(300);
       }
+
+      if (config.autoSkipAd) {
+        tick();
+      } else {
+        stopAdBurst();
+      }
       return;
     }
 
     if (event.data.type === "skip-ad") {
-      crushAd();
+      crushAdAndBurst();
+      return;
+    }
+
+    if (event.data.type === "play-next") {
+      playNextViaApi();
+      return;
+    }
+
+    if (event.data.type === "tick") {
+      tick();
       return;
     }
 
@@ -464,18 +745,29 @@
   }
 
   window.addEventListener("message", onMessage);
-
-  // Ads need a tight loop; prefs are one-shot elsewhere.
-  window.setInterval(tick, 100);
+  document.addEventListener("visibilitychange", syncPollInterval, true);
 
   document.addEventListener(
     "yt-navigate-finish",
     () => {
       resetAppliedMarker();
+      boundVideo = null;
+      if (playerObserver) {
+        playerObserver.disconnect();
+        playerObserver = null;
+      }
+      ensureVideoBindings();
+      ensurePlayerObserver();
       scheduleApply(500);
+      tick();
     },
     true
   );
+
+  syncPollInterval();
+  ensureVideoBindings();
+  ensurePlayerObserver();
+  tick();
 
   window.postMessage({ source: SOURCE, type: "bridge-ready" }, "*");
 })();

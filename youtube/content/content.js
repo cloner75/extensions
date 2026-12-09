@@ -1,5 +1,13 @@
 /* global MessageType, sendMessage, getSettings, YtAdSkipper, YtNextSuggester, YtPlaybackApplier */
 
+const SOURCE = "yt-ext-playback";
+
+/** @type {chrome.runtime.Port | null} */
+let keepAlivePort = null;
+
+/** @type {number | null} */
+let keepAliveTimer = null;
+
 /**
  * Marks the document so styles and future features can detect the extension.
  * @returns {void}
@@ -37,6 +45,24 @@ function applySettings(settings) {
 }
 
 /**
+ * Runs one ad-skip + next-suggestion pass and nudges the MAIN bridge.
+ * @returns {void}
+ */
+function runFeatureTick() {
+  if (globalThis.YtAdSkipper && typeof globalThis.YtAdSkipper.tick === "function") {
+    globalThis.YtAdSkipper.tick();
+  } else if (globalThis.YtAdSkipper) {
+    globalThis.YtAdSkipper.tryClickSkip();
+  }
+  if (globalThis.YtNextSuggester && typeof globalThis.YtNextSuggester.tick === "function") {
+    globalThis.YtNextSuggester.tick();
+  } else if (globalThis.YtNextSuggester) {
+    globalThis.YtNextSuggester.tryClickNextSuggestion();
+  }
+  window.postMessage({ source: SOURCE, type: "tick" }, "*");
+}
+
+/**
  * Listens for settings changes from the popup or other contexts.
  * @returns {void}
  */
@@ -64,6 +90,97 @@ function watchSettingsChanges() {
 }
 
 /**
+ * Handles runtime messages from the service worker (alarm ticks).
+ * @returns {void}
+ */
+function watchRuntimeMessages() {
+  const api = globalThis.extApi || (typeof browser !== "undefined" ? browser : chrome);
+  api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || message.type !== MessageType.CONTENT_TICK) {
+      return;
+    }
+    runFeatureTick();
+    sendResponse({ ok: true });
+  });
+}
+
+/**
+ * Opens (or re-opens) a keepalive port so the SW stays warm while watching.
+ * @returns {void}
+ */
+function connectKeepAlive() {
+  const api = globalThis.extApi || (typeof browser !== "undefined" ? browser : chrome);
+  try {
+    if (keepAlivePort) {
+      try {
+        keepAlivePort.disconnect();
+      } catch {
+        // ignore
+      }
+      keepAlivePort = null;
+    }
+    keepAlivePort = api.runtime.connect({ name: "yt-ext-keepalive" });
+    keepAlivePort.onDisconnect.addListener(() => {
+      keepAlivePort = null;
+      // Reconnect after SW restart.
+      window.setTimeout(connectKeepAlive, 2000);
+    });
+  } catch {
+    keepAlivePort = null;
+  }
+}
+
+/**
+ * Sends a lightweight ping on the keepalive port.
+ * @returns {void}
+ */
+function pingKeepAlive() {
+  if (!keepAlivePort) {
+    connectKeepAlive();
+    return;
+  }
+  try {
+    keepAlivePort.postMessage({ type: "ping", at: Date.now(), hidden: document.hidden });
+  } catch {
+    connectKeepAlive();
+  }
+}
+
+/**
+ * Starts keepalive + registers this tab with the service worker.
+ * @returns {Promise<void>}
+ */
+async function startBackgroundSupport() {
+  connectKeepAlive();
+  if (keepAliveTimer !== null) {
+    window.clearInterval(keepAliveTimer);
+  }
+  // Page timers throttle in background; still useful while audible / recently audible.
+  keepAliveTimer = window.setInterval(pingKeepAlive, document.hidden ? 20000 : 15000);
+
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      pingKeepAlive();
+      if (keepAliveTimer !== null) {
+        window.clearInterval(keepAliveTimer);
+      }
+      keepAliveTimer = window.setInterval(pingKeepAlive, document.hidden ? 20000 : 15000);
+      if (!document.hidden) {
+        runFeatureTick();
+      }
+    },
+    true
+  );
+
+  try {
+    await sendMessage({ type: MessageType.WATCH_TAB });
+  } catch {
+    // SW asleep; port connect + alarms still help once it wakes.
+  }
+}
+
+/**
  * Bootstraps the content script on YouTube pages.
  * @returns {Promise<void>}
  */
@@ -71,13 +188,17 @@ async function init() {
   const settings = await getSettings();
   markPage();
   watchSettingsChanges();
+  watchRuntimeMessages();
   applySettings(settings);
+  await startBackgroundSupport();
 
   try {
     await sendMessage({ type: MessageType.PING });
   } catch {
     // Service worker may be asleep; features can retry later.
   }
+
+  runFeatureTick();
 }
 
 void init();
