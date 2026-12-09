@@ -1,5 +1,9 @@
 # YouTube Tools
 
+<p align="center">
+  <img src="icons/logo.png" alt="YouTube Tools logo" width="128" height="128" />
+</p>
+
 Cross-browser (Chrome + Firefox) Manifest V3 extension for YouTube.
 
 **Privacy / trust:** see the repo root [TRUST.md](../TRUST.md), [PRIVACY.md](../PRIVACY.md), and [SECURITY.md](../SECURITY.md).

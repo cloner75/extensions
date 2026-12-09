@@ -99,6 +99,10 @@
     }
     if (event.data.type === "bridge-ready") {
       pushConfig(true);
+      // Bridge boots at document_start; re-apply saved prefs for this link.
+      if (state.enabled) {
+        window.postMessage({ source: SOURCE, type: "apply-prefs-now" }, "*");
+      }
     }
   });
 

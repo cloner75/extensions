@@ -71,12 +71,13 @@ body {
 }
 
 .popup__logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
   object-fit: cover;
   flex-shrink: 0;
-  box-shadow: 0 8px 18px rgba(233, 30, 72, 0.22);
+  box-shadow: 0 8px 20px rgba(0, 180, 255, 0.22);
+  background: #1a1d24;
 }
 
 .lang-switch {

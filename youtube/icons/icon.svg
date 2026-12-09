@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Soft blue glow ring -->
+  <circle cx="64" cy="64" r="54" stroke="#4CC9F0" stroke-width="3" opacity="0.35"/>
+  <path d="M64 12 a52 52 0 0 1 45.03 26" stroke="#7BDFF2" stroke-width="3.5" stroke-linecap="round" marker-end="url(#arrowHead)"/>
+  <path d="M64 116 a52 52 0 0 1 -45.03 -26" stroke="#7BDFF2" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Gear teeth hints -->
+  <path d="M56 18 h16 v6 h-16z M56 104 h16 v6 h-16z" fill="#5B8DEF" opacity="0.9"/>
+  <path d="M50 20 h28 l-2 5 h-24z M50 103 h28 l-2 5 h-24z" fill="#6EA0FF" opacity="0.55"/>
+
+  <!-- YouTube-like red capsule -->
+  <rect x="18" y="42" width="92" height="44" rx="14" ry="14" fill="#FF0000"/>
+
+  <!-- No-ad / blocked video -->
+  <g transform="translate(28,50)" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" fill="none">
+    <rect x="1" y="2" width="16" height="14" rx="2.5"/>
+    <path d="M5 5.5 L13 12.5 M5 12.5 L13 5.5" stroke-width="2.2"/>
+  </g>
+
+  <!-- Curved skip arrow -->
+  <g transform="translate(52,52)" fill="#FFFFFF">
+    <path d="M4 8 C10 2, 18 2, 22 8" stroke="#FFFFFF" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+    <path d="M18 4 L24 9 L17 12 Z"/>
+  </g>
+
+  <!-- Fast-forward / skip-to-end >>| -->
+  <g transform="translate(82,51)" fill="#FFFFFF">
+    <path d="M0 4 L10 12 L0 20 Z"/>
+    <path d="M9 4 L19 12 L9 20 Z"/>
+    <rect x="20" y="4" width="3.2" height="16" rx="0.8"/>
+  </g>
+
+  <defs>
+    <marker id="arrowHead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#7BDFF2"/>
+    </marker>
+  </defs>
+</svg>

@@ -1,5 +1,9 @@
 # Browser Extensions
 
+<p align="center">
+  <img src="brand/logo.png" alt="YouTube Tools logo" width="160" height="160" />
+</p>
+
 Open-source Chrome and Firefox extensions. Each extension lives in its own directory.
 
 [![verify-safe](https://github.com/cloner75/extensions/actions/workflows/verify-safe.yml/badge.svg)](https://github.com/cloner75/extensions/actions/workflows/verify-safe.yml)
@@ -31,6 +35,7 @@ That scanner fails the build if extension code uses `eval` / `fetch` / unexpecte
 
 ```
 extensions/
+├── brand/            # Shared logo / store artwork
 ├── youtube/          # YouTube extension (Chrome + Firefox, Manifest V3)
 ├── scripts/          # Repo safety checks (not shipped inside the extension)
 ├── PRIVACY.md

@@ -1,21 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "YouTube Extension",
-  "version": "0.5.6",
-  "description": "Open-source YouTube tools — Skip Ad, auto next, quality & speed (FA/EN). No telemetry.",
+  "name": "YouTube Tools",
+  "version": "0.5.17",
+  "description": "Open-source YouTube tools \u2014 Skip Ad, auto next, quality & speed (FA/EN). No telemetry.",
   "icons": {
-    "16": "icons/icon-16.png",
-    "32": "icons/icon-32.png",
-    "48": "icons/icon-48.png",
-    "128": "icons/icon-128.png"
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "YouTube Extension",
+    "default_title": "YouTube Tools",
     "default_popup": "popup/popup.html",
     "default_icon": {
-      "16": "icons/icon-16.png",
-      "32": "icons/icon-32.png",
-      "48": "icons/icon-48.png"
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
     }
   },
   "background": {
@@ -27,7 +27,9 @@
         "*://*.youtube.com/*",
         "*://youtube.com/*"
       ],
-      "js": ["content/playback-bridge.js"],
+      "js": [
+        "content/playback-bridge.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
@@ -45,11 +47,16 @@
         "content/playback-applier.js",
         "content/content.js"
       ],
-      "css": ["content/content.css"],
+      "css": [
+        "content/content.css"
+      ],
       "run_at": "document_end"
     }
   ],
-  "permissions": ["storage", "alarms"],
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
   "host_permissions": [
     "*://*.youtube.com/*",
     "*://youtube.com/*"

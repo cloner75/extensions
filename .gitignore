@@ -29,6 +29,12 @@ npm-debug.log*
 coverage/
 .nyc_output/
 
-# Local tooling / temp profiles
+# Local tooling / temp profiles / chrome test sandboxes
 .omc/
-.tmp-chrome-ext-profile/
+.tmp-*/
+.tmp-*
+*.crx
+*.pem
+
+# Local design scratch (extension icons live under youtube/icons/)
+brand/

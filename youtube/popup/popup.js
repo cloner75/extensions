@@ -183,7 +183,14 @@ function bindSelect(elementId, key, valueType) {
   el.addEventListener("change", (event) => {
     const target = /** @type {HTMLSelectElement} */ (event.target);
     const value = valueType === "number" ? Number(target.value) : target.value;
-    void savePartial({ [key]: value });
+    const prefsToggle = /** @type {HTMLInputElement | null} */ (
+      document.getElementById("autoPlaybackPrefs")
+    );
+    if (prefsToggle) {
+      prefsToggle.checked = true;
+    }
+    // Changing quality/speed should always turn the feature on and apply now.
+    void savePartial({ [key]: value, autoPlaybackPrefs: true });
   });
 }
 

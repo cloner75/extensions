@@ -83,8 +83,19 @@ function watchSettingsChanges() {
     if (!keys.some((key) => Boolean(changes[key]))) {
       return;
     }
+    const prefsTouched = ["autoPlaybackPrefs", "preferredQuality", "preferredSpeed"].some(
+      (key) => Boolean(changes[key])
+    );
     void getSettings().then((settings) => {
       applySettings(settings);
+      if (
+        prefsTouched &&
+        settings.autoPlaybackPrefs &&
+        globalThis.YtPlaybackApplier &&
+        typeof globalThis.YtPlaybackApplier.applyOnce === "function"
+      ) {
+        globalThis.YtPlaybackApplier.applyOnce();
+      }
     });
   });
 }
@@ -190,6 +201,19 @@ async function init() {
   watchSettingsChanges();
   watchRuntimeMessages();
   applySettings(settings);
+
+  // Always push saved quality/speed onto this page (new tab / fresh link).
+  if (
+    settings.autoPlaybackPrefs &&
+    globalThis.YtPlaybackApplier &&
+    typeof globalThis.YtPlaybackApplier.applyOnce === "function"
+  ) {
+    globalThis.YtPlaybackApplier.applyOnce();
+    window.setTimeout(() => {
+      globalThis.YtPlaybackApplier.applyOnce();
+    }, 2000);
+  }
+
   await startBackgroundSupport();
 
   try {

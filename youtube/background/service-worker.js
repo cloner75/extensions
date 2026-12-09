@@ -1,9 +1,14 @@
 /* global MessageType, onMessage, getSettings, setSettings */
 
+/**
+ * Load shared helpers from the same background/ tree.
+ * Same-folder (or child-folder) importScripts is the most reliable MV3 pattern;
+ * chrome.runtime.getURL(...) and parent `../` paths often fail SW registration.
+ */
 importScripts(
-  "../shared/browser-api.js",
-  "../shared/messaging.js",
-  "../shared/storage.js"
+  "shared/browser-api.js",
+  "shared/messaging.js",
+  "shared/storage.js"
 );
 
 /** Alarm name for coarse background ticks to YouTube tabs. */
@@ -29,7 +34,11 @@ function ensureTickAlarm() {
   if (!alarms) {
     return;
   }
-  void alarms.create(TICK_ALARM, { periodInMinutes: 1 });
+  try {
+    void alarms.create(TICK_ALARM, { periodInMinutes: 1 });
+  } catch {
+    // Ignore alarm creation races during SW restarts.
+  }
 }
 
 /**
@@ -46,7 +55,7 @@ async function tickTab(tabId) {
 }
 
 /**
- * Ticks all known YouTube watch tabs (alarm-driven; survives page timer throttle).
+ * Ticks known YouTube tabs (alarm-driven; helps when page timers are throttled).
  * @returns {Promise<void>}
  */
 async function tickWatchedTabs() {
@@ -55,10 +64,14 @@ async function tickWatchedTabs() {
     await tickTab(tabId);
   }
 
-  // Also discover open YouTube watch tabs in case content did not register yet.
+  // Host permissions for youtube.com allow URL-filtered query without `tabs` permission.
   try {
     const tabs = await api().tabs.query({
-      url: ["*://www.youtube.com/watch*", "*://youtube.com/watch*"],
+      url: [
+        "*://www.youtube.com/watch*",
+        "*://youtube.com/watch*",
+        "*://*.youtube.com/watch*",
+      ],
     });
     for (const tab of tabs) {
       if (typeof tab.id === "number") {
@@ -67,7 +80,7 @@ async function tickWatchedTabs() {
       }
     }
   } catch {
-    // tabs permission may be missing on older builds; watched set still works.
+    // Query may fail in some browsers; WATCH_TAB registrations still work.
   }
 }
 
@@ -78,6 +91,10 @@ async function tickWatchedTabs() {
  * @returns {Promise<unknown>}
  */
 async function handleMessage(message, sender) {
+  if (!message || typeof message.type !== "string") {
+    return { ignored: true };
+  }
+
   switch (message.type) {
     case MessageType.PING:
       return { pong: true, at: Date.now() };
@@ -90,7 +107,8 @@ async function handleMessage(message, sender) {
           autoNextSuggestion: boolean,
           autoPlaybackPrefs: boolean,
           preferredQuality: string,
-          preferredSpeed: number
+          preferredSpeed: number,
+          locale: string
         }>} */ (message.payload || {})
       );
     case MessageType.WATCH_TAB: {
@@ -100,8 +118,11 @@ async function handleMessage(message, sender) {
       }
       return { watching: true };
     }
+    case MessageType.CONTENT_TICK:
+      return { ignored: true };
     default:
-      throw new Error(`Unknown message type: ${message.type}`);
+      // Never throw — unknown types show up as Errors in chrome://extensions.
+      return { ignored: true, type: message.type };
   }
 }
 
@@ -123,50 +144,53 @@ async function onInstalled(details) {
   ensureTickAlarm();
 }
 
-onMessage(handleMessage);
+/**
+ * Boots listeners after shared scripts are available.
+ * @returns {void}
+ */
+function boot() {
+  onMessage(handleMessage);
 
-const ext = api();
-ext.runtime.onInstalled.addListener((details) => {
-  void onInstalled(details);
-});
-
-if (ext.alarms) {
-  ext.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === TICK_ALARM) {
-      void tickWatchedTabs();
-    }
+  const ext = api();
+  ext.runtime.onInstalled.addListener((details) => {
+    void onInstalled(details);
   });
-  ensureTickAlarm();
+
+  if (ext.alarms) {
+    ext.alarms.onAlarm.addListener((alarm) => {
+      if (alarm.name === TICK_ALARM) {
+        void tickWatchedTabs();
+      }
+    });
+    ensureTickAlarm();
+  }
+
+  ext.runtime.onConnect.addListener((port) => {
+    if (port.name !== "yt-ext-keepalive") {
+      return;
+    }
+    if (port.sender && port.sender.tab && typeof port.sender.tab.id === "number") {
+      watchedTabIds.add(port.sender.tab.id);
+    }
+    ensureTickAlarm();
+
+    /**
+     * Handles keepalive heartbeats from content scripts.
+     * @param {{ type?: string }} message - Port message.
+     * @returns {void}
+     */
+    function onPortMessage(message) {
+      if (message && message.type === "ping") {
+        try {
+          port.postMessage({ type: "pong", at: Date.now() });
+        } catch {
+          // Port already closed.
+        }
+      }
+    }
+
+    port.onMessage.addListener(onPortMessage);
+  });
 }
 
-/**
- * Keeps the service worker alive while a YouTube tab holds a port open.
- * Ports reset the SW idle timer when messages flow or the port stays connected.
- */
-ext.runtime.onConnect.addListener((port) => {
-  if (port.name !== "yt-ext-keepalive") {
-    return;
-  }
-  if (port.sender && port.sender.tab && typeof port.sender.tab.id === "number") {
-    watchedTabIds.add(port.sender.tab.id);
-  }
-  ensureTickAlarm();
-
-  /**
-   * Handles keepalive heartbeats from content scripts.
-   * @param {{ type?: string }} message - Port message.
-   * @returns {void}
-   */
-  function onPortMessage(message) {
-    if (message && message.type === "ping") {
-      port.postMessage({ type: "pong", at: Date.now() });
-    }
-  }
-
-  port.onMessage.addListener(onPortMessage);
-  port.onDisconnect.addListener(() => {
-    if (port.sender && port.sender.tab && typeof port.sender.tab.id === "number") {
-      // Keep tab id for alarms; removal happens on failed sendMessage.
-    }
-  });
-});
+boot();

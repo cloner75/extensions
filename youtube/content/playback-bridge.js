@@ -18,17 +18,23 @@
     preferredSpeed: 1,
   };
 
-  /** Video id / key that already received quality+speed prefs. */
-  let appliedVideoKey = "";
+  /** Video id that already got a successful (or final) quality apply. */
+  let qualityAppliedKey = "";
 
   /** @type {string} */
-  let retryVideoKey = "";
+  let qualityRetryKey = "";
 
   /** @type {number} */
-  let retryCount = 0;
+  let qualityRetryCount = 0;
 
   /** @type {boolean} */
   let qualityMenuBusy = false;
+
+  /** Tracks ad→content transition so we restore speed after skip crush. */
+  let wasAdPlaying = false;
+
+  /** Last video key observed — used to detect SPA / new-link navigation. */
+  let lastSeenVideoKey = "";
 
   /** @type {number | null} */
   let applyTimer = null;
@@ -92,7 +98,20 @@
   }
 
   /**
-   * Stable key for the current watch page video.
+   * Whether the current URL is a playback page (watch / shorts / live).
+   * @returns {boolean}
+   */
+  function isPlaybackPage() {
+    const path = location.pathname || "";
+    return (
+      path.startsWith("/watch") ||
+      path.startsWith("/shorts/") ||
+      path.startsWith("/live/")
+    );
+  }
+
+  /**
+   * Stable key for the current playback page video.
    * @returns {string}
    */
   function getVideoKey() {
@@ -101,6 +120,14 @@
       const id = url.searchParams.get("v");
       if (id) {
         return id;
+      }
+      const shortMatch = url.pathname.match(/^\/shorts\/([^/]+)/);
+      if (shortMatch) {
+        return shortMatch[1];
+      }
+      const liveMatch = url.pathname.match(/^\/live\/([^/]+)/);
+      if (liveMatch) {
+        return liveMatch[1];
       }
       return `${url.pathname}${url.search}`;
     } catch {
@@ -326,24 +353,47 @@
   }
 
   /**
-   * Applies preferred playback speed once.
-   * @returns {void}
+   * Preferred playback rate from config.
+   * @returns {number}
    */
-  function applySpeed() {
+  function preferredSpeed() {
+    const speed = Number(config.preferredSpeed);
+    return Number.isFinite(speed) && speed > 0 ? speed : 1;
+  }
+
+  /**
+   * Forces preferred playback speed onto the media element + player API.
+   * Safe to call often; no-ops while an ad is crushing the rate.
+   * @returns {boolean}
+   */
+  function enforceSpeed() {
+    if (!config.autoPlaybackPrefs || isAdPlaying()) {
+      return false;
+    }
     const video = getVideo();
     if (!video) {
-      return;
+      return false;
     }
-    const speed = Number(config.preferredSpeed) || 1;
-    video.playbackRate = speed;
+    const speed = preferredSpeed();
+    let changed = false;
+    try {
+      if (Math.abs(video.playbackRate - speed) > 0.01) {
+        video.playbackRate = speed;
+        changed = true;
+      }
+    } catch {
+      // ignore
+    }
     const player = getPlayer();
     if (player && typeof player.setPlaybackRate === "function") {
       try {
         player.setPlaybackRate(speed);
+        changed = true;
       } catch {
         // ignore
       }
     }
+    return changed;
   }
 
   /**
@@ -365,11 +415,28 @@
         }
         return false;
       }
+
+      let available = [];
+      try {
+        if (typeof player.getAvailableQualityLevels === "function") {
+          available = player.getAvailableQualityLevels() || [];
+        }
+      } catch {
+        available = [];
+      }
+
+      const target =
+        available.includes(quality) || available.length === 0
+          ? quality
+          : available.includes("hd1080") && quality === "hd2160"
+            ? "hd1080"
+            : available[0];
+
       if (typeof player.setPlaybackQualityRange === "function") {
-        player.setPlaybackQualityRange(quality, quality);
+        player.setPlaybackQualityRange(target, target);
       }
       if (typeof player.setPlaybackQuality === "function") {
-        player.setPlaybackQuality(quality);
+        player.setPlaybackQuality(target);
       }
       return true;
     } catch {
@@ -395,22 +462,49 @@
   }
 
   /**
-   * Clicks a menu row whose text includes one of the labels.
+   * Readable label for a settings menu row.
+   * @param {Element} item - Menu item node.
+   * @returns {string}
+   */
+  function menuItemText(item) {
+    const label = item.querySelector(".ytp-menuitem-label");
+    const raw = (label && label.textContent) || item.textContent || "";
+    return raw.replace(/\s+/g, " ").trim();
+  }
+
+  /**
+   * Clicks a menu row matching any of the labels (exact / prefix preferred).
    * @param {string[]} labels - Label fragments.
    * @returns {boolean}
    */
   function clickMenuLabel(labels) {
-    const items = document.querySelectorAll(
-      ".ytp-settings-menu .ytp-menuitem, .ytp-panel-menu .ytp-menuitem, .ytp-menuitem"
-    );
-    for (const item of items) {
-      if (!isVisible(item)) {
-        continue;
-      }
-      const text = (item.textContent || "").replace(/\s+/g, " ").trim();
-      if (labels.some((label) => text.toLowerCase().includes(label.toLowerCase()))) {
-        item.click();
-        return true;
+    const items = [
+      ...document.querySelectorAll(
+        ".ytp-settings-menu .ytp-menuitem, .ytp-panel-menu .ytp-menuitem, .ytp-menuitem"
+      ),
+    ].filter((item) => isVisible(item));
+
+    const normalizedLabels = labels.map((label) => label.toLowerCase());
+
+    /** @type {(text: string, label: string) => boolean} */
+    const matchers = [
+      (text, label) => text === label,
+      (text, label) => text.startsWith(label),
+      (text, label) => text.includes(label),
+    ];
+
+    for (const matcher of matchers) {
+      for (const label of normalizedLabels) {
+        for (const item of items) {
+          const text = menuItemText(item).toLowerCase();
+          if (!text) {
+            continue;
+          }
+          if (matcher(text, label)) {
+            /** @type {HTMLElement} */ (item).click();
+            return true;
+          }
+        }
       }
     }
     return false;
@@ -428,12 +522,24 @@
   }
 
   /**
+   * Closes the player settings menu if it is open.
+   * @returns {void}
+   */
+  function closeSettingsMenu() {
+    const settingsBtn = document.querySelector(".ytp-settings-button");
+    const menu = document.querySelector(".ytp-settings-menu");
+    if (isVisible(menu) && isVisible(settingsBtn)) {
+      /** @type {HTMLElement} */ (settingsBtn).click();
+    }
+  }
+
+  /**
    * Opens the gear menu once and selects the preferred quality label.
    * @returns {Promise<boolean>}
    */
   async function applyQualityViaMenu() {
     if (config.preferredQuality === "auto" || qualityMenuBusy) {
-      return false;
+      return config.preferredQuality === "auto";
     }
 
     const settingsBtn = document.querySelector(".ytp-settings-button");
@@ -456,22 +562,19 @@
     };
 
     try {
+      closeSettingsMenu();
+      await wait(120);
       /** @type {HTMLElement} */ (settingsBtn).click();
-      await wait(180);
+      await wait(250);
       if (!clickMenuLabel(["Quality", "کیفیت"])) {
-        if (isVisible(settingsBtn)) {
-          /** @type {HTMLElement} */ (settingsBtn).click();
-        }
+        closeSettingsMenu();
         return false;
       }
-      await wait(220);
+      await wait(280);
       const labels = labelsByQuality[config.preferredQuality] || [];
       const picked = clickMenuLabel(labels);
-      await wait(180);
-      const menu = document.querySelector(".ytp-settings-menu");
-      if (isVisible(menu) && isVisible(settingsBtn)) {
-        /** @type {HTMLElement} */ (settingsBtn).click();
-      }
+      await wait(200);
+      closeSettingsMenu();
       return picked;
     } finally {
       qualityMenuBusy = false;
@@ -479,71 +582,158 @@
   }
 
   /**
-   * Applies quality + speed exactly once for the current video.
+   * Applies quality (once per video) and always restores speed when safe.
+   * @param {{ forceQuality?: boolean }} [options] - Force quality even if already applied.
    * @returns {Promise<void>}
    */
-  async function applyPrefsForCurrentVideo() {
+  async function applyPrefsForCurrentVideo(options) {
+    const forceQuality = Boolean(options && options.forceQuality);
     if (!config.autoPlaybackPrefs) {
       return;
     }
-    if (!location.pathname.startsWith("/watch")) {
-      return;
-    }
-    if (isAdPlaying()) {
+    if (!isPlaybackPage()) {
       return;
     }
 
     const videoKey = getVideoKey();
-    if (!videoKey || appliedVideoKey === videoKey) {
+    if (!videoKey) {
       return;
     }
 
-    // Reserve this video immediately so concurrent ticks don't re-open menus.
-    appliedVideoKey = videoKey;
+    // Player / ads often not ready when a fresh link opens — retry shortly.
+    if (isAdPlaying() || !getPlayer() || !getVideo()) {
+      scheduleApply(600, options);
+      return;
+    }
 
-    applySpeed();
-    applyQualityApi(config.preferredQuality || "auto");
+    enforceSpeed();
 
-    if (config.preferredQuality !== "auto") {
-      const ok = await applyQualityViaMenu();
-      if (!ok) {
-        if (retryVideoKey !== videoKey) {
-          retryVideoKey = videoKey;
-          retryCount = 0;
-        }
-        retryCount += 1;
-        if (retryCount <= 2) {
-          // Player UI may not be ready yet — retry a couple of times only.
-          appliedVideoKey = "";
-          scheduleApply(1200);
+    const quality = config.preferredQuality || "auto";
+    if (!forceQuality && qualityAppliedKey === videoKey) {
+      return;
+    }
+
+    applyQualityApi(quality);
+
+    if (quality === "auto") {
+      qualityAppliedKey = videoKey;
+      return;
+    }
+
+    // Reserve while the menu runs so ticks don't open parallel menus.
+    qualityAppliedKey = videoKey;
+    const ok = await applyQualityViaMenu();
+    // Menu can leave rate alone; pin speed again after UI work.
+    enforceSpeed();
+
+    if (!ok) {
+      if (qualityRetryKey !== videoKey) {
+        qualityRetryKey = videoKey;
+        qualityRetryCount = 0;
+      }
+      qualityRetryCount += 1;
+      if (qualityRetryCount <= 8) {
+        qualityAppliedKey = "";
+        scheduleApply(700 + qualityRetryCount * 350, options);
+      }
+    }
+  }
+
+  /**
+   * Resets markers and schedules staggered applies for a newly opened video link.
+   * @returns {void}
+   */
+  function onNewVideoNavigation() {
+    resetAppliedMarker();
+    boundVideo = null;
+    if (playerObserver) {
+      playerObserver.disconnect();
+      playerObserver = null;
+    }
+    ensureVideoBindings();
+    ensurePlayerObserver();
+    if (!config.autoPlaybackPrefs) {
+      tick();
+      return;
+    }
+    enforceSpeed();
+    // Staggered passes: player UI is often late after opening a link.
+    scheduleApply(300, { forceQuality: true });
+    window.setTimeout(() => {
+      if (config.autoPlaybackPrefs && qualityAppliedKey !== getVideoKey()) {
+        scheduleApply(0, { forceQuality: true });
+      } else {
+        enforceSpeed();
+      }
+    }, 1600);
+    window.setTimeout(() => {
+      if (config.autoPlaybackPrefs) {
+        enforceSpeed();
+        if (qualityAppliedKey !== getVideoKey()) {
+          scheduleApply(0, { forceQuality: true });
         }
       }
+    }, 3500);
+    tick();
+  }
+
+  /**
+   * Detects video-id changes even when yt-navigate events are missed.
+   * @returns {void}
+   */
+  function watchVideoKeyChange() {
+    if (!isPlaybackPage()) {
+      lastSeenVideoKey = "";
+      return;
+    }
+    const videoKey = getVideoKey();
+    if (!videoKey) {
+      return;
+    }
+    if (videoKey !== lastSeenVideoKey) {
+      lastSeenVideoKey = videoKey;
+      onNewVideoNavigation();
     }
   }
 
   /**
    * Schedules a single delayed prefs apply (debounced).
    * @param {number} delayMs - Delay before attempting apply.
+   * @param {{ forceQuality?: boolean }} [options] - Passed to apply.
    * @returns {void}
    */
-  function scheduleApply(delayMs) {
+  function scheduleApply(delayMs, options) {
     if (applyTimer !== null) {
       window.clearTimeout(applyTimer);
     }
     applyTimer = window.setTimeout(() => {
       applyTimer = null;
-      void applyPrefsForCurrentVideo();
+      void applyPrefsForCurrentVideo(options);
     }, delayMs);
   }
 
   /**
-   * Clears the per-video applied marker so prefs can run again.
+   * Clears quality markers so prefs can run again on this / next video.
    * @returns {void}
    */
   function resetAppliedMarker() {
-    appliedVideoKey = "";
-    retryVideoKey = "";
-    retryCount = 0;
+    qualityAppliedKey = "";
+    qualityRetryKey = "";
+    qualityRetryCount = 0;
+  }
+
+  /**
+   * Handles ad start/end transitions for speed restore + quality apply.
+   * @returns {void}
+   */
+  function onAdStateMaybeChanged() {
+    const adNow = isAdPlaying();
+    if (wasAdPlaying && !adNow) {
+      // Ad crush sets rate to 16 — restore preferred speed immediately.
+      enforceSpeed();
+      scheduleApply(350);
+    }
+    wasAdPlaying = adNow;
   }
 
   /**
@@ -553,17 +743,27 @@
   function tick() {
     ensureVideoBindings();
     ensurePlayerObserver();
+    watchVideoKeyChange();
 
     if (config.autoSkipAd) {
       crushAdAndBurst();
     }
 
+    onAdStateMaybeChanged();
+
     if (!config.autoPlaybackPrefs) {
       return;
     }
 
+    if (isAdPlaying()) {
+      return;
+    }
+
+    // Keep speed pinned even after ads / YouTube resets.
+    enforceSpeed();
+
     const videoKey = getVideoKey();
-    if (videoKey && videoKey !== appliedVideoKey && !isAdPlaying()) {
+    if (videoKey && videoKey !== qualityAppliedKey) {
       scheduleApply(400);
     }
   }
@@ -643,6 +843,7 @@
         cancelApiUsedThisAd = false;
         stopAdBurst();
       }
+      onAdStateMaybeChanged();
     });
     playerObserver.observe(player, {
       attributes: true,
@@ -709,10 +910,15 @@
         prev.preferredQuality !== config.preferredQuality ||
         prev.preferredSpeed !== config.preferredSpeed;
 
-      // Only re-apply when the user actually changed prefs — not on heartbeats.
-      if (prefsChanged && config.autoPlaybackPrefs) {
-        resetAppliedMarker();
-        scheduleApply(300);
+      if (config.autoPlaybackPrefs) {
+        // Saved prefs must apply on every fresh page/config push, not only when values change.
+        if (prefsChanged) {
+          resetAppliedMarker();
+          scheduleApply(200, { forceQuality: true });
+        } else if (isPlaybackPage() && qualityAppliedKey !== getVideoKey()) {
+          scheduleApply(300);
+        }
+        enforceSpeed();
       }
 
       if (config.autoSkipAd) {
@@ -740,33 +946,37 @@
 
     if (event.data.type === "apply-prefs-now") {
       resetAppliedMarker();
-      scheduleApply(200);
+      enforceSpeed();
+      scheduleApply(150, { forceQuality: true });
     }
   }
 
   window.addEventListener("message", onMessage);
   document.addEventListener("visibilitychange", syncPollInterval, true);
 
-  document.addEventListener(
-    "yt-navigate-finish",
-    () => {
-      resetAppliedMarker();
-      boundVideo = null;
-      if (playerObserver) {
-        playerObserver.disconnect();
-        playerObserver = null;
-      }
-      ensureVideoBindings();
-      ensurePlayerObserver();
-      scheduleApply(500);
-      tick();
-    },
-    true
-  );
+  /**
+   * Handles YouTube SPA navigations to a new video link.
+   * @returns {void}
+   */
+  function onYtNavigate() {
+    onNewVideoNavigation();
+    lastSeenVideoKey = getVideoKey();
+  }
+
+  document.addEventListener("yt-navigate-start", onYtNavigate, true);
+  document.addEventListener("yt-navigate-finish", onYtNavigate, true);
+  window.addEventListener("yt-navigate-finish", onYtNavigate, true);
+  window.addEventListener("popstate", onYtNavigate, true);
 
   syncPollInterval();
   ensureVideoBindings();
   ensurePlayerObserver();
+  // Initial open of a YouTube link with already-saved prefs.
+  if (isPlaybackPage()) {
+    lastSeenVideoKey = getVideoKey();
+    scheduleApply(400, { forceQuality: true });
+    window.setTimeout(() => scheduleApply(0, { forceQuality: true }), 1800);
+  }
   tick();
 
   window.postMessage({ source: SOURCE, type: "bridge-ready" }, "*");
