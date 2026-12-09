@@ -31,10 +31,15 @@ coverage/
 
 # Local tooling / temp profiles / chrome test sandboxes
 .omc/
+.tmp/
 .tmp-*/
 .tmp-*
+temp/
+tmp/
 *.crx
 *.pem
+chrome-profile*/
+.chrome-*/
 
 # Local design scratch (extension icons live under youtube/icons/)
 brand/
