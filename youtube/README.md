@@ -1,6 +1,24 @@
-# YouTube Extension
+# YouTube Tools
 
-Cross-browser (Chrome + Firefox) Manifest V3 extension for YouTube. Feature work is pending; this directory is the ready scaffolding.
+Cross-browser (Chrome + Firefox) Manifest V3 extension for YouTube.
+
+**Privacy / trust:** see the repo root [TRUST.md](../TRUST.md), [PRIVACY.md](../PRIVACY.md), and [SECURITY.md](../SECURITY.md).
+
+## What it does
+
+Each feature has its own on/off toggle in the popup:
+
+- **Auto Skip Ad** — skips/crushes YouTube ads when possible
+- **Auto Next Suggestion** — when the video ends / Up next appears, continues to the next item
+- **Quality & Speed** — applies preferred quality and playback rate once per video
+- **FA / EN** UI language switch
+
+## What it does *not* do
+
+- No accounts, analytics, or telemetry
+- No remote config / remote scripts
+- No access outside `youtube.com`
+- No `tabs` / cookies / history permissions
 
 ## Load for development
 
@@ -17,45 +35,30 @@ Cross-browser (Chrome + Firefox) Manifest V3 extension for YouTube. Feature work
 2. Click **Load Temporary Add-on…**
 3. Select `youtube/manifest.json`
 
+## Permissions
+
+| Permission | Why |
+|------------|-----|
+| `storage` | Save toggles and quality/speed prefs |
+| `alarms` | Coarse wake-ups when background tabs throttle timers |
+| Host: `youtube.com` | Run content scripts only on YouTube |
+
 ## Layout
 
 ```
 youtube/
-├── manifest.json          # MV3 manifest (Chrome + Firefox)
-├── background/
-│   └── service-worker.js  # Extension service worker
-├── content/
-│   ├── content.js         # Injected on youtube.com
-│   └── content.css
-├── popup/
-│   ├── popup.html
-│   ├── popup.css
-│   └── popup.js
-├── shared/
-│   ├── messaging.js       # Message helpers
-│   └── storage.js         # chrome.storage helpers
-└── icons/                 # Extension icons
+├── manifest.json
+├── background/service-worker.js
+├── content/          # page features (skip, next, playback)
+├── popup/            # settings UI
+├── shared/           # storage, messaging, i18n
+└── icons/
 ```
 
-## Permissions (current)
+## Verify locally
 
-- `storage` — persist settings
-- Host access to `*://*.youtube.com/*` and `*://youtube.com/*`
+From the repository root:
 
-Add permissions in `manifest.json` only when a feature needs them.
-
-## Messaging
-
-Content scripts, the popup, and the service worker talk through `shared/messaging.js` (`sendMessage` / message types). Prefer that helper over raw `browser.runtime` / `chrome.runtime` calls.
-
-## Features
-
-Each feature has its own on/off toggle in the popup:
-
-- **Auto Skip Ad** — clicks YouTube’s Skip control as soon as it appears
-- **Auto Next Suggestion** — when the end-screen / Up next appears, plays it immediately
-- **Quality & Speed** — auto-applies preferred quality (e.g. 480p) and speed (e.g. 2x), or Auto/1x for normal
-
-## Next steps
-
-Describe more features you want (UI, filters, shortcuts, etc.).
+```bash
+node scripts/verify-safe.mjs
+```

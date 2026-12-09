@@ -1,13 +1,10 @@
 {
-  "name": "youtube",
-  "version": "1.0.0",
-  "description": "Cross-browser (Chrome + Firefox) Manifest V3 extension for YouTube. Feature work is pending; this directory is the ready scaffolding.",
-  "main": "index.js",
+  "name": "youtube-tools-extension",
+  "version": "0.5.6",
+  "private": true,
+  "description": "Open-source YouTube browser extension (Manifest V3). No runtime npm dependencies.",
+  "license": "MIT",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs"
+    "verify-safe": "node ../scripts/verify-safe.mjs"
+  }
 }
