@@ -1,0 +1,22 @@
+# Keep Cursor/SCM noise down — mirror of local-only paths
+node_modules/
+.pnpm-store/
+.omc/
+.tmp/
+.tmp-*/
+.tmp-*
+temp/
+tmp/
+brand/
+dist/
+build/
+coverage/
+.nyc_output/
+*.zip
+*.xpi
+*.crx
+*.pem
+*.log
+.DS_Store
+.chrome-*/
+chrome-profile*/
